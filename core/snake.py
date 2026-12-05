@@ -5,17 +5,15 @@ from pathlib import Path
 
 import pygame
 
-# ---------- Configuración ----------
 CELL = 32
-COLS, ROWS = 21, 17  # tablero GIGANTE = tamaño de la ventana
+COLS, ROWS = 21, 17
 HUD = 52
 W, H = COLS * CELL, ROWS * CELL + HUD
-EAT_FOR_UPGRADE = 10  # manzanas por mejora
-CLEAR_AT = 1.0  # fracción del tablero a llenar para completarlo (1.0 = todo; bajalo p.ej. a 0.8 para facilitar)
-ROCK_MAX_RATIO = 0.12  # máximo de rocas, como fracción del tablero
+EAT_FOR_UPGRADE = 10
+CLEAR_AT = 1.0
+ROCK_MAX_RATIO = 0.12
 PIXEL_ART = True
 
-# (nombre, columnas, filas). El último tiene que ser (COLS, ROWS).
 STAGES = [("Pequeño", 9, 7), ("Mediano", 15, 13), ("Gigante", COLS, ROWS)]
 
 ASSETS = Path(__file__).with_name("assets")
@@ -38,8 +36,6 @@ PORTAL_C = (70, 210, 240)
 MIRROR_C = (255, 130, 200)
 
 
-# ---------- Guardado ----------
-# Estas dos funciones son lo ÚNICO que hay que cambiar para usar Firebase.
 def load_save():
     data = {"best_score": 0, "coins": 0, "runs": 0, "best_boards": 0, "perks": {}}
     try:
@@ -55,7 +51,6 @@ def write_save(data):
     SAVE_PATH.write_text(json.dumps(data, indent=2))
 
 
-# ---------- Tienda (mejoras permanentes) ----------
 PERKS = [
     {"id": "shield", "name": "Escudo inicial", "desc": "Empezás cada run con +1 escudo", "max": 3, "base": 25},
     {"id": "calm", "name": "Paso firme", "desc": "La víbora arranca 5% más lenta", "max": 4, "base": 20},
@@ -70,7 +65,6 @@ def perk_cost(perk, level):
     return perk["base"] * (level + 1)
 
 
-# ---------- Sprites (con dibujo de respaldo) ----------
 def _surf():
     return pygame.Surface((CELL, CELL), pygame.SRCALPHA)
 
@@ -214,7 +208,6 @@ class Particles:
             pygame.draw.circle(screen, color, (int(x), int(y)), max(1, int(5 * life / maxl)))
 
 
-# ---------- Mejoras de la run (todas con precio) ----------
 def u_chile(r):
     r.score_mult += 1
     r.step_time *= 0.85
@@ -275,18 +268,16 @@ def roll_options(run):
     return random.sample(pool, min(3, len(pool)))
 
 
-# ---------- Lógica de la run ----------
 class Run:
     def __init__(self, perks):
         self.stage = 0
         self.boards_cleared = 0
         self.upgrade_due = False
-        self.rocks_owed = 0  # rocas "acumuladas" por mejoras; se reponen al cambiar de tablero
+        self.rocks_owed = 0
         self.events = []
         self.score = 0
         self.eaten = 0
         self.level = 1
-        # valores iniciales según la tienda
         self.step_time = 0.15 * (1.05 ** perks.get("calm", 0))
         self.apple_value = 10 + 2 * perks.get("hunger", 0)
         self.wall_pass = 2 * perks.get("ghost", 0)
@@ -302,7 +293,6 @@ class Run:
         self.portals = []
         self.setup_board()
 
-    # --- tablero ---
     def setup_board(self):
         self.stage_name, self.cols, self.rows = STAGES[self.stage]
         self.ox = (COLS - self.cols) // 2 * CELL
@@ -339,7 +329,6 @@ class Run:
     def is_cleared(self):
         return self.occupied() >= math.ceil(CLEAR_AT * self.cells())
 
-    # --- mundo ---
     def taken(self):
         t = set(self.snake) | self.obstacles | set(self.portals)
         t |= {i["pos"] for i in self.items}
@@ -407,7 +396,6 @@ class Run:
                 self.spawn("poison", 9.0)
                 self.poison_cd = 3.0
 
-    # --- control ---
     def turn(self, d):
         if self.mirror:
             d = (-d[0], -d[1])
@@ -421,7 +409,6 @@ class Run:
         self.add_obstacles(2)
 
     def step(self):
-        """Devuelve 'dead', 'upgrade', 'cleared' o None."""
         if self.queue:
             self.dir = self.queue.pop(0)
         hx, hy = self.snake[0]
@@ -473,12 +460,11 @@ class Run:
 
         upgrade = ate and self.eaten % self.eat_for_upgrade == 0
         if self.is_cleared():
-            self.upgrade_due = upgrade  # si coincide con una mejora, se ofrece después
+            self.upgrade_due = upgrade
             return "cleared"
         return "upgrade" if upgrade else None
 
 
-# ---------- Dibujo ----------
 def wrap(text, font, maxw):
     lines, cur = [], ""
     for w in text.split():
@@ -509,7 +495,7 @@ def draw_world(screen, S, heads, run, t):
         screen.blit(img, (px + (CELL - size) // 2, py + (CELL - size) // 2))
     for it in run.items:
         if it["ttl"] is not None and it["ttl"] < 2 and int(it["ttl"] * 6) % 2:
-            continue  # parpadea antes de desaparecer
+            continue
         bob = int(2 * math.sin(t * 5 + it["pos"][0]))
         px, py = run.px(it["pos"])
         screen.blit(S[it["kind"]], (px, py + bob))
@@ -652,7 +638,6 @@ def draw_shop(screen, fonts, save):
     return rects, start
 
 
-# ---------- Main ----------
 KEYS = {
     pygame.K_UP: (0, -1), pygame.K_w: (0, -1),
     pygame.K_DOWN: (0, 1), pygame.K_s: (0, 1),
