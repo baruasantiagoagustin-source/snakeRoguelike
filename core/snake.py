@@ -1,17 +1,23 @@
 import json
 import math
 import random
+import time
 from pathlib import Path
 
 import pygame
 
+from core.FirebaseBackend import Cloud
+
 CELL = 32
-COLS, ROWS = 21, 17  
+COLS, ROWS = 21, 17
 HUD = 52
 W, H = COLS * CELL, ROWS * CELL + HUD
-EAT_FOR_UPGRADE = 10 
-CLEAR_AT = 0.70
-ROCK_MAX_RATIO = 0.12  
+EAT_FOR_UPGRADE = 10
+CLEAR_AT = 0.8
+START_STEP_TIME = 0.20
+SPEEDUP_PER_LEVEL = 0.98
+MIN_STEP_TIME = 0.07
+ROCK_MAX_RATIO = 0.12
 PIXEL_ART = True
 
 STAGES = [("Pequeño", 9, 7), ("Mediano", 15, 13), ("Gigante", COLS, ROWS)]
@@ -36,19 +42,32 @@ PORTAL_C = (70, 210, 240)
 MIRROR_C = (255, 130, 200)
 
 
-def load_save():
+cloud = Cloud(Path(__file__).parent)
+
+
+def normalize_save(raw):
     data = {"best_score": 0, "coins": 0, "runs": 0, "best_boards": 0, "perks": {}}
-    try:
-        data.update(json.loads(SAVE_PATH.read_text()))
-    except Exception:
-        pass
+    if isinstance(raw, dict):
+        data.update(raw)
     if not isinstance(data.get("perks"), dict):
         data["perks"] = {}
     return data
 
 
-def write_save(data):
+def load_save():
+    try:
+        return normalize_save(json.loads(SAVE_PATH.read_text()))
+    except Exception:
+        return normalize_save(None)
+
+
+def write_local(data):
     SAVE_PATH.write_text(json.dumps(data, indent=2))
+
+
+def write_save(data):
+    write_local(data)
+    cloud.push(data)
 
 
 PERKS = [
@@ -249,8 +268,8 @@ def u_slow(r):
 
 
 def u_collapse(r):
-    r.obstacles.clear() 
-    r.pending += 3  
+    r.obstacles.clear()
+    r.pending += 3
 
 
 UPGRADES = [
@@ -286,12 +305,12 @@ class Run:
         self.stage = 0
         self.boards_cleared = 0
         self.upgrade_due = False
-        self.rocks_owed = 0 
+        self.rocks_owed = 0
         self.events = []
         self.score = 0
         self.eaten = 0
         self.level = 1
-        self.step_time = 0.15 * (1.05 ** perks.get("calm", 0))
+        self.step_time = START_STEP_TIME * (1.05 ** perks.get("calm", 0))
         self.apple_value = 10 + 2 * perks.get("hunger", 0)
         self.wall_pass = 2 * perks.get("ghost", 0)
         self.shield = perks.get("shield", 0)
@@ -339,8 +358,11 @@ class Run:
     def occupied(self):
         return len(set(self.snake) | self.obstacles | set(self.portals))
 
+    def target(self):
+        return math.ceil(CLEAR_AT * self.cells())
+
     def is_cleared(self):
-        return self.occupied() >= math.ceil(CLEAR_AT * self.cells())
+        return self.occupied() >= self.target()
 
     def taken(self):
         t = set(self.snake) | self.obstacles | set(self.portals)
@@ -356,7 +378,7 @@ class Run:
         return random.choice(f) if f else None
 
     def place_rocks(self, n):
-        if self.stage == 0:  
+        if self.stage == 0:
             return
         cap = int(self.cells() * ROCK_MAX_RATIO)
         hx, hy = self.snake[0]
@@ -420,7 +442,7 @@ class Run:
 
     def level_up(self, add_rocks=True):
         self.level += 1
-        self.step_time = max(0.06, self.step_time * 0.96)
+        self.step_time = max(MIN_STEP_TIME, self.step_time * SPEEDUP_PER_LEVEL)
         if add_rocks:
             self.add_obstacles(2)
 
@@ -477,7 +499,7 @@ class Run:
 
         upgrade = ate and self.eaten % self.eat_for_upgrade == 0
         if self.is_cleared():
-            self.upgrade_due = upgrade 
+            self.upgrade_due = upgrade
             return "cleared"
         return "upgrade" if upgrade else None
 
@@ -512,7 +534,7 @@ def draw_world(screen, S, heads, run, t):
         screen.blit(img, (px + (CELL - size) // 2, py + (CELL - size) // 2))
     for it in run.items:
         if it["ttl"] is not None and it["ttl"] < 2 and int(it["ttl"] * 6) % 2:
-            continue  
+            continue
         bob = int(2 * math.sin(t * 5 + it["pos"][0]))
         px, py = run.px(it["pos"])
         screen.blit(S[it["kind"]], (px, py + bob))
@@ -546,7 +568,7 @@ def draw_hud(screen, fonts, run, save):
         x += r.width + 6
     if not chips:
         screen.blit(fonts["s"].render(f"Manzanas {run.eaten}  (mejora cada {run.eat_for_upgrade})", True, DIM), (10, 31))
-    info = fonts["s2"].render(f"{run.stage_name} {run.stage + 1}/{len(STAGES)}   Casillas {run.occupied()}/{run.cells()}",
+    info = fonts["s2"].render(f"{run.stage_name} {run.stage + 1}/{len(STAGES)}   Casillas {run.occupied()}/{run.target()}",
                               True, GOLD)
     screen.blit(info, (W - info.get_width() - 10, 28))
 
@@ -625,14 +647,32 @@ def draw_gameover(screen, fonts, run, save, new_best):
         screen.blit(s, (r.centerx - s.get_width() // 2, r.y + 90 + i * 34))
 
 
-def draw_shop(screen, fonts, save):
+NO_RECT = pygame.Rect(-10, -10, 0, 0)
+BTN = (50, 60, 100)
+BTN_GO = (45, 120, 70)
+
+
+def text_button(screen, fonts, rect, label, color, hover, font="m"):
+    c = tuple(min(255, v + 30) for v in color) if hover else color
+    pygame.draw.rect(screen, c, rect, border_radius=10)
+    s = fonts[font].render(label, True, TEXT)
+    screen.blit(s, (rect.centerx - s.get_width() // 2, rect.centery - s.get_height() // 2))
+
+
+def draw_shop(screen, fonts, save, cloud):
     screen.fill(BG)
     screen.blit(fonts["l"].render("Tienda", True, TEXT), (36, 18))
     coins = fonts["h"].render(f"Monedas: {save['coins']}", True, GOLD)
-    screen.blit(coins, (W - 36 - coins.get_width(), 30))
+    screen.blit(coins, (W - 36 - coins.get_width(), 20))
+    if cloud.logged_in:
+        who, color = f"{cloud.username}  -  {cloud.sync_label()}", GOOD
+    else:
+        who, color = "Sin cuenta (el progreso queda solo en esta PC)", DIM
+    w = fonts["s2"].render(who, True, color)
+    screen.blit(w, (W - 36 - w.get_width(), 46))
     sub = (f"Mejor: {save['best_score']}    Runs: {save['runs']}    "
            f"Récord de tableros: {save['best_boards']}")
-    screen.blit(fonts["s2"].render(sub, True, DIM), (38, 66))
+    screen.blit(fonts["s2"].render(sub, True, DIM), (38, 68))
     mouse = pygame.mouse.get_pos()
     rects, y = [], 96
     for i, p in enumerate(PERKS):
@@ -653,11 +693,79 @@ def draw_shop(screen, fonts, save):
         rects.append(r)
         y += 62
     start = pygame.Rect(W // 2 - 140, y + 10, 280, 46)
-    hover = start.collidepoint(mouse)
-    pygame.draw.rect(screen, (60, 150, 90) if hover else (45, 120, 70), start, border_radius=10)
-    label = fonts["h"].render("Empezar run  (ENTER)", True, TEXT)
-    screen.blit(label, (start.centerx - label.get_width() // 2, start.centery - label.get_height() // 2))
-    return rects, start
+    text_button(screen, fonts, start, "Empezar run  (ENTER)", BTN_GO, start.collidepoint(mouse), "h")
+    rank = acct = NO_RECT
+    if cloud.configured:
+        rank = pygame.Rect(36, 540, 220, 34)
+        acct = pygame.Rect(W - 36 - 260, 540, 260, 34)
+        text_button(screen, fonts, rank, "Ranking  (L)", BTN, rank.collidepoint(mouse))
+        label = "Cerrar sesión  (O)" if cloud.logged_in else "Iniciar sesión  (O)"
+        text_button(screen, fonts, acct, label, BTN, acct.collidepoint(mouse))
+    return rects, start, rank, acct
+
+
+def draw_login(screen, fonts, form, cloud):
+    screen.fill(BG)
+    t = fonts["l"].render("Snake Roguelike", True, TEXT)
+    screen.blit(t, (W // 2 - t.get_width() // 2, 48))
+    reg = form["mode"] == "register"
+    sub = fonts["m"].render("Creá tu cuenta para guardar el progreso en la nube" if reg else "Entrá a tu cuenta",
+                            True, DIM)
+    screen.blit(sub, (W // 2 - sub.get_width() // 2, 112))
+    mouse = pygame.mouse.get_pos()
+    rects = {}
+    for i, (key, label) in enumerate((("user", "Usuario"), ("pw", "Contraseña"))):
+        r = pygame.Rect(W // 2 - 170, 190 + i * 84, 340, 44)
+        screen.blit(fonts["s2"].render(label, True, DIM), (r.x, r.y - 20))
+        pygame.draw.rect(screen, PANEL, r, border_radius=8)
+        pygame.draw.rect(screen, (140, 150, 220) if form["focus"] == i else (62, 68, 98), r, 2, border_radius=8)
+        text = form[key] if key == "user" else "*" * len(form[key])
+        if form["focus"] == i and int(time.time() * 2) % 2 == 0:
+            text += "|"
+        screen.blit(fonts["h"].render(text, True, TEXT), (r.x + 12, r.centery - 10))
+        rects[key] = r
+    rects["submit"] = pygame.Rect(W // 2 - 170, 368, 340, 46)
+    text_button(screen, fonts, rects["submit"], "Crear cuenta" if reg else "Entrar", BTN_GO,
+                rects["submit"].collidepoint(mouse), "h")
+    rects["toggle"] = pygame.Rect(W // 2 - 170, 424, 340, 30)
+    tg = fonts["s2"].render("Ya tengo cuenta" if reg else "No tengo cuenta: crear una", True, PORTAL_C)
+    screen.blit(tg, (rects["toggle"].centerx - tg.get_width() // 2, rects["toggle"].y + 6))
+    rects["offline"] = pygame.Rect(W // 2 - 170, 470, 340, 40)
+    text_button(screen, fonts, rects["offline"], "Jugar sin cuenta", BTN, rects["offline"].collidepoint(mouse))
+    hint = fonts["s"].render("Usuario: 3 a 16 letras, números o _     Contraseña: mínimo 6 caracteres", True, DIM)
+    screen.blit(hint, (W // 2 - hint.get_width() // 2, 522))
+    if cloud.status:
+        msg = fonts["m"].render(cloud.status, True, BAD if cloud.status_error else TEXT)
+        screen.blit(msg, (W // 2 - msg.get_width() // 2, 550))
+    return rects
+
+
+def draw_ranking(screen, fonts, rows, msg, me):
+    screen.fill(BG)
+    screen.blit(fonts["l"].render("Ranking", True, TEXT), (36, 18))
+    hint = fonts["s2"].render("ESC o click para volver", True, DIM)
+    screen.blit(hint, (W - 36 - hint.get_width(), 34))
+    for label, right in (("Puntos", 36 + 400), ("Tableros", W - 36 - 16)):
+        s = fonts["s2"].render(label, True, DIM)
+        screen.blit(s, (right - s.get_width(), 84))
+    y = 108
+    for i, (name, score, boards) in enumerate(rows):
+        r = pygame.Rect(36, y, W - 72, 38)
+        mine = name == me
+        pygame.draw.rect(screen, (40, 52, 80) if mine else PANEL, r, border_radius=8)
+        if mine:
+            pygame.draw.rect(screen, GOLD, r, 2, border_radius=8)
+        color = GOLD if i == 0 else TEXT
+        screen.blit(fonts["m"].render(f"{i + 1}", True, color), (r.x + 14, r.y + 10))
+        screen.blit(fonts["m"].render(name, True, color), (r.x + 54, r.y + 10))
+        sc = fonts["m"].render(str(score), True, color)
+        screen.blit(sc, (r.x + 400 - sc.get_width(), r.y + 10))
+        bd = fonts["m"].render(str(boards), True, color)
+        screen.blit(bd, (r.right - 16 - bd.get_width(), r.y + 10))
+        y += 44
+    if msg:
+        s = fonts["m"].render(msg, True, DIM)
+        screen.blit(s, (W // 2 - s.get_width() // 2, 140 if not rows else y + 10))
 
 
 KEYS = {
@@ -690,9 +798,17 @@ def main():
     run = None
     state = "shop"
     options, card_rects, shop_rects = [], [], []
-    start_btn = pygame.Rect(0, 0, 0, 0)
+    start_btn = rank_btn = acct_btn = NO_RECT
+    login_rects = {k: NO_RECT for k in ("user", "pw", "submit", "toggle", "offline")}
+    form = {"user": "", "pw": "", "focus": 0, "mode": "login"}
+    ranking_rows, ranking_msg = [], ""
     new_best = False
     acc, t, clear_t = 0.0, 0.0, 0.0
+
+    if cloud.configured:
+        state = "login"
+        if cloud.has_session():
+            cloud.auto_login()
 
     def buy(i):
         p = PERKS[i]
@@ -715,15 +831,63 @@ def main():
         sfx.play("upgrade")
         state = "play"
 
+    def apply_cloud(remote):
+        if remote is None:
+            write_save(save)
+        else:
+            save.clear()
+            save.update(normalize_save(remote))
+            write_local(save)
+
+    def submit():
+        user, pw = form["user"].strip(), form["pw"]
+        if form["mode"] == "login":
+            cloud.sign_in(user, pw)
+        else:
+            cloud.sign_up(user, pw, save)
+
+    def open_ranking():
+        nonlocal state, ranking_rows, ranking_msg
+        state, ranking_rows, ranking_msg = "ranking", [], "Cargando..."
+        cloud.fetch_ranking()
+
+    def account_action():
+        nonlocal state
+        if cloud.logged_in:
+            cloud.sign_out()
+            save.clear()
+            save.update(normalize_save(None))
+            write_local(save)
+        cloud.status, form["pw"] = "", ""
+        state = "login"
+
     while True:
         dt = clock.tick(60) / 1000
         t += dt
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
+                cloud.flush()
                 pygame.quit()
                 return
             if e.type == pygame.KEYDOWN:
-                if state == "play" and e.key in KEYS:
+                if state == "login":
+                    key = ("user", "pw")[form["focus"]]
+                    if e.key == pygame.K_TAB:
+                        form["focus"] = 1 - form["focus"]
+                    elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        submit()
+                    elif e.key == pygame.K_BACKSPACE:
+                        form[key] = form[key][:-1]
+                    elif e.unicode and e.unicode.isprintable():
+                        if key == "user":
+                            if e.unicode.isascii() and (e.unicode.isalnum() or e.unicode == "_") and len(form[key]) < 16:
+                                form[key] += e.unicode
+                        elif len(form[key]) < 32:
+                            form[key] += e.unicode
+                elif state == "ranking":
+                    if e.key == pygame.K_ESCAPE:
+                        state = "shop"
+                elif state == "play" and e.key in KEYS:
                     run.turn(KEYS[e.key])
                 elif state == "upgrade" and pygame.K_1 <= e.key <= pygame.K_3:
                     if e.key - pygame.K_1 < len(options):
@@ -735,8 +899,26 @@ def main():
                         buy(e.key - pygame.K_1)
                     elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                         start_run()
+                    elif e.key == pygame.K_l and cloud.configured:
+                        open_ranking()
+                    elif e.key == pygame.K_o and cloud.configured:
+                        account_action()
             elif e.type == pygame.MOUSEBUTTONDOWN:
-                if state == "upgrade":
+                if state == "login":
+                    if login_rects["user"].collidepoint(e.pos):
+                        form["focus"] = 0
+                    elif login_rects["pw"].collidepoint(e.pos):
+                        form["focus"] = 1
+                    elif login_rects["submit"].collidepoint(e.pos):
+                        submit()
+                    elif login_rects["toggle"].collidepoint(e.pos):
+                        form["mode"] = "register" if form["mode"] == "login" else "login"
+                        cloud.status = ""
+                    elif login_rects["offline"].collidepoint(e.pos):
+                        state = "shop"
+                elif state == "ranking":
+                    state = "shop"
+                elif state == "upgrade":
                     for i, r in enumerate(card_rects):
                         if r.collidepoint(e.pos):
                             pick(i)
@@ -744,11 +926,24 @@ def main():
                 elif state == "shop":
                     if start_btn.collidepoint(e.pos):
                         start_run()
+                    elif rank_btn.collidepoint(e.pos):
+                        open_ranking()
+                    elif acct_btn.collidepoint(e.pos):
+                        account_action()
                     else:
                         for i, r in enumerate(shop_rects):
                             if r.collidepoint(e.pos):
                                 buy(i)
                                 break
+
+        for kind, ok, payload in cloud.poll():
+            if kind == "auth" and ok:
+                apply_cloud(payload)
+                form["pw"] = ""
+                state = "shop"
+            elif kind == "ranking":
+                ranking_rows = payload if ok else []
+                ranking_msg = (payload if not ok else ("" if payload else "Todavía no hay puntajes"))
 
         if state == "play":
             run.update(dt)
@@ -791,8 +986,12 @@ def main():
             run.events.clear()
         particles.update(dt)
 
-        if state == "shop":
-            shop_rects, start_btn = draw_shop(screen, fonts, save)
+        if state == "login":
+            login_rects = draw_login(screen, fonts, form, cloud)
+        elif state == "ranking":
+            draw_ranking(screen, fonts, ranking_rows, ranking_msg, cloud.username)
+        elif state == "shop":
+            shop_rects, start_btn, rank_btn, acct_btn = draw_shop(screen, fonts, save, cloud)
         else:
             draw_world(screen, S, heads, run, t)
             particles.draw(screen)
