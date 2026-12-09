@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pygame
 
-from core.FirebaseBackend import Cloud
+from FirebaseBackend import Cloud
 
 CELL = 32
 COLS, ROWS = 21, 17
