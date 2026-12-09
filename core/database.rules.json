@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "leaderboard": {
+      ".read": true,
+      ".indexOn": ["score"],
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['username', 'score', 'boards'])",
+        "username": { ".validate": "newData.isString() && newData.val().length <= 16" },
+        "score": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "boards": { ".validate": "newData.isNumber() && newData.val() >= 0" }
+      }
+    }
+  }
+}

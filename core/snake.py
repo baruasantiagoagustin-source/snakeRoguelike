@@ -1,4 +1,5 @@
 import json
+import sys
 import math
 import random
 import time
@@ -7,6 +8,9 @@ from pathlib import Path
 import pygame
 
 from FirebaseBackend import Cloud
+
+def app_dir():
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
 
 CELL = 32
 COLS, ROWS = 21, 17
@@ -22,8 +26,8 @@ PIXEL_ART = True
 
 STAGES = [("Pequeño", 9, 7), ("Mediano", 15, 13), ("Gigante", COLS, ROWS)]
 
-ASSETS = Path(__file__).with_name("assets")
-SAVE_PATH = Path(__file__).with_name("save.json")
+ASSETS = app_dir() / "assets"
+SAVE_PATH = app_dir() / "save.json"
 
 BG = (14, 16, 24)
 BG2 = (18, 21, 31)
@@ -42,7 +46,7 @@ PORTAL_C = (70, 210, 240)
 MIRROR_C = (255, 130, 200)
 
 
-cloud = Cloud(Path(__file__).parent)
+cloud = Cloud(app_dir())
 
 
 def normalize_save(raw):
