@@ -4,3 +4,5 @@ __pycache__/
 .vscode/
 save.json
 node_modules/
+database.rules.json
+firebase_config.json
