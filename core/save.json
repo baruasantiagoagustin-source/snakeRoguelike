@@ -1,12 +1,14 @@
 {
-  "best_score": 1415,
-  "coins": 85,
-  "runs": 27,
-  "best_boards": 0,
+  "best_score": 1700,
+  "coins": 133,
+  "runs": 66,
+  "best_boards": 1,
   "perks": {
-    "gold": 2,
+    "gold": 3,
     "shield": 3,
-    "calm": 1,
-    "ghost": 1
+    "calm": 4,
+    "ghost": 3,
+    "hunger": 5,
+    "appetite": 2
   }
 }
