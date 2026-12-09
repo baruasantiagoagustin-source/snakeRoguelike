@@ -6,12 +6,12 @@ from pathlib import Path
 import pygame
 
 CELL = 32
-COLS, ROWS = 21, 17
+COLS, ROWS = 21, 17  
 HUD = 52
 W, H = COLS * CELL, ROWS * CELL + HUD
-EAT_FOR_UPGRADE = 10
-CLEAR_AT = 1.0
-ROCK_MAX_RATIO = 0.12
+EAT_FOR_UPGRADE = 10 
+CLEAR_AT = 0.70
+ROCK_MAX_RATIO = 0.12  
 PIXEL_ART = True
 
 STAGES = [("Pequeño", 9, 7), ("Mediano", 15, 13), ("Gigante", COLS, ROWS)]
@@ -248,6 +248,11 @@ def u_slow(r):
     r.add_obstacles(2)
 
 
+def u_collapse(r):
+    r.obstacles.clear() 
+    r.pending += 3  
+
+
 UPGRADES = [
     {"name": "Chile picante", "good": "Puntos x2", "bad": "La víbora va 15% más rápida", "fn": u_chile},
     {"name": "Piel de piedra", "good": "+1 escudo (aguanta un choque)", "bad": "Aparecen 3 rocas más", "fn": u_stone},
@@ -260,12 +265,20 @@ UPGRADES = [
     {"name": "Portales", "good": "+5 puntos por manzana", "bad": "Dos portales te teletransportan (a veces mal)",
      "fn": u_portal, "ok": lambda r: not r.portals},
     {"name": "Paso lento", "good": "La víbora va 12% más lenta", "bad": "Aparecen 2 rocas más", "fn": u_slow},
+    {"name": "Derrumbe", "good": "Desaparecen TODAS las rocas del tablero actual",
+     "bad": "Crecés +3 segmentos", "fn": u_collapse, "weight": 0.15, "rare": True, "no_rocks": True,
+     "ok": lambda r: bool(r.obstacles)},
 ]
 
 
 def roll_options(run):
     pool = [u for u in UPGRADES if u.get("ok", lambda r: True)(run)]
-    return random.sample(pool, min(3, len(pool)))
+    picks = []
+    for _ in range(min(3, len(pool))):
+        u = random.choices(pool, weights=[x.get("weight", 1.0) for x in pool])[0]
+        picks.append(u)
+        pool.remove(u)
+    return picks
 
 
 class Run:
@@ -273,7 +286,7 @@ class Run:
         self.stage = 0
         self.boards_cleared = 0
         self.upgrade_due = False
-        self.rocks_owed = 0
+        self.rocks_owed = 0 
         self.events = []
         self.score = 0
         self.eaten = 0
@@ -343,6 +356,8 @@ class Run:
         return random.choice(f) if f else None
 
     def place_rocks(self, n):
+        if self.stage == 0:  
+            return
         cap = int(self.cells() * ROCK_MAX_RATIO)
         hx, hy = self.snake[0]
         for _ in range(n):
@@ -403,12 +418,14 @@ class Run:
         if d != last and d != (-last[0], -last[1]) and len(self.queue) < 2:
             self.queue.append(d)
 
-    def level_up(self):
+    def level_up(self, add_rocks=True):
         self.level += 1
         self.step_time = max(0.06, self.step_time * 0.96)
-        self.add_obstacles(2)
+        if add_rocks:
+            self.add_obstacles(2)
 
     def step(self):
+        """Devuelve 'dead', 'upgrade', 'cleared' o None."""
         if self.queue:
             self.dir = self.queue.pop(0)
         hx, hy = self.snake[0]
@@ -460,7 +477,7 @@ class Run:
 
         upgrade = ate and self.eaten % self.eat_for_upgrade == 0
         if self.is_cleared():
-            self.upgrade_due = upgrade
+            self.upgrade_due = upgrade 
             return "cleared"
         return "upgrade" if upgrade else None
 
@@ -495,7 +512,7 @@ def draw_world(screen, S, heads, run, t):
         screen.blit(img, (px + (CELL - size) // 2, py + (CELL - size) // 2))
     for it in run.items:
         if it["ttl"] is not None and it["ttl"] < 2 and int(it["ttl"] * 6) % 2:
-            continue
+            continue  
         bob = int(2 * math.sin(t * 5 + it["pos"][0]))
         px, py = run.px(it["pos"])
         screen.blit(S[it["kind"]], (px, py + bob))
@@ -553,9 +570,14 @@ def draw_upgrade(screen, fonts, options):
         r = pygame.Rect(x0 + i * (cw + gap), y0, cw, ch)
         hover = r.collidepoint(mouse)
         pygame.draw.rect(screen, PANEL, r, border_radius=12)
-        pygame.draw.rect(screen, (140, 150, 220) if hover else (62, 68, 98), r, 2, border_radius=12)
-        name = fonts["h"].render(u["name"], True, TEXT)
+        rare = u.get("rare", False)
+        border = GOLD if rare else ((140, 150, 220) if hover else (62, 68, 98))
+        pygame.draw.rect(screen, border, r, 3 if rare else 2, border_radius=12)
+        name = fonts["h"].render(u["name"], True, GOLD if rare else TEXT)
         screen.blit(name, (r.centerx - name.get_width() // 2, r.y + 14))
+        if rare:
+            tag = fonts["s"].render("LEGENDARIA", True, GOLD)
+            screen.blit(tag, (r.centerx - tag.get_width() // 2, r.y + 40))
         y = r.y + 60
         for line in wrap("+ " + u["good"], fonts["s2"], cw - 24):
             screen.blit(fonts["s2"].render(line, True, GOOD), (r.x + 12, y))
@@ -666,7 +688,7 @@ def main():
 
     save = load_save()
     run = None
-    state = "shop"  # shop | play | upgrade | clear | dead
+    state = "shop"
     options, card_rects, shop_rects = [], [], []
     start_btn = pygame.Rect(0, 0, 0, 0)
     new_best = False
@@ -689,7 +711,7 @@ def main():
     def pick(idx):
         nonlocal state
         options[idx]["fn"](run)
-        run.level_up()
+        run.level_up(add_rocks=not options[idx].get("no_rocks"))
         sfx.play("upgrade")
         state = "play"
 
