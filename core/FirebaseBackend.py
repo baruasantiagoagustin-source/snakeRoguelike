@@ -60,7 +60,6 @@ class Cloud:
         self._pushing = False
         self._load_config()
 
-    # ---------- configuración ----------
     def _load_config(self):
         if requests is None:
             print("[firebase] falta 'requests' (pip install requests): modo offline")
