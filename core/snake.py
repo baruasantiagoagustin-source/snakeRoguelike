@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pygame
 
-from FirebaseBackend import Cloud
+from firebase_backend import Cloud
 
 def app_dir():
     return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent

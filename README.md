@@ -16,13 +16,13 @@ git clone <URL_DEL_REPOSITORIO>
 cd snakeRoguelike
 ```
 
-Crea un entorno virtual e instala las dependencias. En Windows, desde PowerShell:
+Crea un entorno virtual e instala las dependencias desde el archivo del proyecto. En Windows, desde PowerShell:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install pygame requests
+python -m pip install -r requirements.txt
 ```
 
 En macOS o Linux:
@@ -31,7 +31,7 @@ En macOS o Linux:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install pygame requests
+python -m pip install -r requirements.txt
 ```
 
 ## Ejecutar
@@ -59,10 +59,26 @@ Sin esta configuración, el juego inicia en modo offline y guarda el progreso lo
 ```
 
 3. Aplica las reglas de `core/database.rules.json` a la Realtime Database.
-4. Instala `requests` si todavía no lo hiciste: `python -m pip install requests`.
+4. Instala las dependencias del proyecto con `python -m pip install -r requirements.txt`.
 
 No subas `firebase_config.json` ni `session.json` al repositorio. La configuración de Firebase se obtiene desde el proyecto correspondiente; no está incluida aquí.
 
 ## Datos y recursos
 
 Los sprites y efectos de sonido están en `core/assets/`. El juego crea `core/save.json` para el progreso local y `core/session.json` para mantener una sesión de Firebase. Ambos son archivos locales y están excluidos de Git.
+
+## Estructura del proyecto
+
+```text
+.
+|-- core/
+|   |-- assets/                 Sprites y efectos de sonido
+|   |-- database.rules.json     Reglas para Firebase Realtime Database
+|   |-- firebase_backend.py     Login, sesión y sincronización con Firebase
+|   |-- snake.py                Juego y punto de entrada
+|   `-- SnakeRoguelike.spec     Configuración de PyInstaller
+|-- requirements.txt            Dependencias de Python
+`-- README.md
+```
+
+Los directorios `core/build/` y `core/dist/` son salidas generadas por PyInstaller y no se versionan. Para reconstruir el ejecutable, instala PyInstaller con `python -m pip install pyinstaller`, entra en `core/` y ejecuta `python -m PyInstaller --clean --noconfirm SnakeRoguelike.spec`. Copia `assets/` y tu `firebase_config.json` junto al `.exe` en `core/dist/`.
