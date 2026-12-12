@@ -76,7 +76,7 @@ def write_save(data):
 
 PERKS = [
     {"id": "shield", "name": "Escudo inicial", "desc": "Empezás cada run con +1 escudo", "max": 3, "base": 25},
-    {"id": "calm", "name": "Paso firme", "desc": "La víbora arranca 5% más lenta", "max": 4, "base": 20},
+    {"id": "calm", "name": "Paso lento", "desc": "La víbora arranca 5% más lenta", "max": 4, "base": 20},
     {"id": "hunger", "name": "Buen diente", "desc": "+2 puntos por manzana desde el inicio", "max": 5, "base": 30},
     {"id": "ghost", "name": "Alma liviana", "desc": "Empezás con 2 pasadas por paredes", "max": 3, "base": 15},
     {"id": "gold", "name": "Olfato dorado", "desc": "+5% de chance de manzana dorada", "max": 4, "base": 40},
